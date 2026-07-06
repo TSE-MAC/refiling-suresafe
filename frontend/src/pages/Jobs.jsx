@@ -9,6 +9,7 @@ import {
   Flame,
   Search,
   Filter,
+  Play,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, formatINR, relativeTime, totalExt, ageDays, EXT_ACCENT } from '../lib/api';
@@ -22,6 +23,7 @@ import {
 } from '../components/ui/drawer';
 
 const TABS = [
+  { k: 'inactive', label: 'Inactive', accent: 'bg-amber-500' },
   { k: 'active', label: 'Active', accent: 'bg-blue-500' },
   { k: 'dispatched', label: 'Dispatched', accent: 'bg-emerald-500' },
 ];
@@ -64,6 +66,16 @@ export default function Jobs() {
       load();
     } catch (e) {
       toast.error(e?.response?.data?.detail || 'Failed to dispatch');
+    }
+  };
+
+  const handleActivate = async (id) => {
+    try {
+      await api.post(`/jobs/${id}/activate`);
+      toast.success('Job activated');
+      load();
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || 'Failed to activate');
     }
   };
 
@@ -138,8 +150,9 @@ export default function Jobs() {
                 key={j.id}
                 job={j}
                 index={i}
-                isActive={tab === 'active'}
+                status={tab}
                 onView={() => navigate(`/jobs/${j.id}`)}
+                onActivate={() => handleActivate(j.id)}
                 onDispatch={() => setConfirm(j)}
               />
             ))}
@@ -194,12 +207,16 @@ export default function Jobs() {
   );
 }
 
-function JobCard({ job, index, isActive, onView, onDispatch }) {
+function JobCard({ job, index, status, onView, onActivate, onDispatch }) {
   const primaryExt = (job.extinguishers || [])[0];
   const age = ageDays(job.createdAt);
-  const aged = age >= 3 && isActive;
+  const aged = age >= 3 && status === 'active';
   const today = age <= 0;
   const accentColor = primaryExt ? EXT_ACCENT[primaryExt.type] : '#224b7a';
+
+  let borderLeftColor = '#16a34a'; // dispatched
+  if (status === 'inactive') borderLeftColor = '#d97706'; // warning/amber
+  else if (status === 'active') borderLeftColor = aged ? '#dc2626' : accentColor;
 
   return (
     <motion.li
@@ -213,7 +230,7 @@ function JobCard({ job, index, isActive, onView, onDispatch }) {
     >
       <div
         className="w-1.5 shrink-0"
-        style={{ backgroundColor: aged ? '#dc2626' : isActive ? accentColor : '#16a34a' }}
+        style={{ backgroundColor: borderLeftColor }}
       />
       <div className="flex-1 p-3.5 min-w-0">
         <div className="flex items-start gap-2.5">
@@ -225,15 +242,18 @@ function JobCard({ job, index, isActive, onView, onDispatch }) {
               {aged && (
                 <span className="ops-chip bg-red-50 text-red-700 border border-red-200">Aged · {age}d</span>
               )}
-              {today && isActive && (
+              {today && status === 'active' && (
                 <span className="ops-chip bg-blue-50 text-blue-700">Today</span>
               )}
-              {!isActive && (
+              {status === 'inactive' && (
+                <span className="ops-chip bg-amber-50 text-amber-700 border border-amber-200">Inactive</span>
+              )}
+              {status === 'dispatched' && (
                 <span className="ops-chip bg-emerald-50 text-emerald-700">Dispatched</span>
               )}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">
-              {isActive ? 'Created' : 'Dispatched'} {relativeTime(isActive ? job.createdAt : job.dispatchedAt)}
+              {status === 'dispatched' ? 'Dispatched' : 'Created'} {relativeTime(status === 'dispatched' ? job.dispatchedAt : job.createdAt)}
               {primaryExt && (
                 <>
                   {' · '}
@@ -263,7 +283,16 @@ function JobCard({ job, index, isActive, onView, onDispatch }) {
             >
               <Eye className="w-3.5 h-3.5" /> View
             </button>
-            {isActive && (
+            {status === 'inactive' && (
+              <button
+                onClick={onActivate}
+                data-testid={`job-activate-btn-${job.id}`}
+                className="inline-flex items-center gap-1 h-9 px-3 rounded-lg bg-ops-navy hover:bg-ops-navy-dark text-white text-sm font-semibold active:scale-[0.97] transition"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" /> Activate
+              </button>
+            )}
+            {status === 'active' && (
               <button
                 onClick={onDispatch}
                 data-testid={`job-dispatch-btn-${job.id}`}

@@ -1,0 +1,13 @@
+{
+  "name": "refillops-root",
+  "version": "1.0.0",
+  "description": "Root runner for RefillOps backend and frontend",
+  "private": true,
+  "scripts": {
+    "install:all": "npm install && npm install --prefix frontend",
+    "dev": "concurrently \"npm run dev --prefix frontend\" \"cd backend && uvicorn server:app --host 127.0.0.1 --port 8000\""
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}

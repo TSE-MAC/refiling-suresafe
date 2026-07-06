@@ -13,6 +13,7 @@ import {
   ChevronDown,
   CheckCircle2,
   Clock,
+  Play,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -144,6 +145,19 @@ export default function JobDetail() {
     }
   };
 
+  const activate = async () => {
+    setSaving(true);
+    try {
+      const { data } = await api.post(`/jobs/${id}/activate`);
+      setJob(data);
+      toast.success('Job activated');
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || 'Failed to activate');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className={readonly ? '' : 'pb-24'}>
       {/* Back */}
@@ -171,9 +185,13 @@ export default function JobDetail() {
                 <>
                   <CheckCircle2 className="w-3 h-3" /> Dispatched
                 </>
-              ) : (
+              ) : job.status === 'active' ? (
                 <>
                   <Clock className="w-3 h-3" /> Active job
+                </>
+              ) : (
+                <>
+                  <Clock className="w-3 h-3" /> Inactive job
                 </>
               )}
             </div>
@@ -208,13 +226,23 @@ export default function JobDetail() {
             >
               <Save className="w-4 h-4" /> {saving ? 'Saving…' : 'Save Changes'}
             </button>
-            <button
-              onClick={() => setConfirmDispatch(true)}
-              data-testid="job-dispatch-btn"
-              className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-ops-red hover:bg-red-700 active:scale-[0.97] transition text-sm font-bold"
-            >
-              <Truck className="w-4 h-4" /> Dispatch
-            </button>
+            {job.status === 'inactive' ? (
+              <button
+                onClick={activate}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-ops-navy hover:bg-ops-navy-dark active:scale-[0.97] transition text-sm font-bold border border-white/20"
+              >
+                <Play className="w-4 h-4 fill-current" /> Activate
+              </button>
+            ) : (
+              <button
+                onClick={() => setConfirmDispatch(true)}
+                data-testid="job-dispatch-btn"
+                className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-ops-red hover:bg-red-700 active:scale-[0.97] transition text-sm font-bold"
+              >
+                <Truck className="w-4 h-4" /> Dispatch
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -459,13 +487,24 @@ export default function JobDetail() {
               >
                 <Save className="w-4 h-4" /> Save
               </button>
-              <motion.button
-                whileTap={{ scale: 0.97 }}
-                onClick={() => setConfirmDispatch(true)}
-                className="inline-flex items-center gap-1.5 h-11 px-5 rounded-xl bg-ops-red hover:bg-red-700 text-white text-sm font-bold"
-              >
-                <Truck className="w-4 h-4" /> Dispatch
-              </motion.button>
+              {job.status === 'inactive' ? (
+                <motion.button
+                  whileTap={{ scale: 0.97 }}
+                  onClick={activate}
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 h-11 px-5 rounded-xl bg-ops-navy hover:bg-ops-navy-dark text-white text-sm font-bold"
+                >
+                  <Play className="w-4 h-4 fill-current" /> Activate
+                </motion.button>
+              ) : (
+                <motion.button
+                  whileTap={{ scale: 0.97 }}
+                  onClick={() => setConfirmDispatch(true)}
+                  className="inline-flex items-center gap-1.5 h-11 px-5 rounded-xl bg-ops-red hover:bg-red-700 text-white text-sm font-bold"
+                >
+                  <Truck className="w-4 h-4" /> Dispatch
+                </motion.button>
+              )}
             </div>
           </div>
         </div>

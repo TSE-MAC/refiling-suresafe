@@ -149,13 +149,25 @@ class TestJobsAndDispatch:
         assert r.status_code == 200, r.text
         job = r.json()
         jid = job["id"]
-        assert job["status"] == "active"
+        assert job["status"] == "inactive"
         assert job["deliveryCharge"] == 250.0
         assert len(job["extinguishers"]) == 2
+
+        # Verify active list does not have it yet, but inactive list does
+        act_before = requests.get(f"{API}/jobs?status=active", headers=auth, timeout=20).json()
+        assert not any(j["id"] == jid for j in act_before)
+        inact_before = requests.get(f"{API}/jobs?status=inactive", headers=auth, timeout=20).json()
+        assert any(j["id"] == jid for j in inact_before)
+
+        # Activate job
+        act_res = requests.post(f"{API}/jobs/{jid}/activate", headers=auth, timeout=20)
+        assert act_res.status_code == 200
+        assert act_res.json()["status"] == "active"
 
         # Get by id
         g = requests.get(f"{API}/jobs/{jid}", headers=auth, timeout=20)
         assert g.status_code == 200
+        assert g.json()["status"] == "active"
 
         # Filter active
         act = requests.get(f"{API}/jobs?status=active", headers=auth, timeout=20).json()

@@ -143,7 +143,7 @@ class Job(BaseModel):
     id: str
     partyName: str
     partyId: Optional[str] = None
-    status: Literal['active', 'dispatched'] = 'active'
+    status: Literal['inactive', 'active', 'dispatched'] = 'inactive'
     createdAt: str
     dispatchedAt: Optional[str] = None
     deliveryCharge: float = 0
@@ -237,7 +237,7 @@ def total_extinguishers(j: dict) -> int:
 @api_router.get('/jobs', response_model=List[Job])
 async def list_jobs(status: Optional[str] = Query(None), _: str = Depends(require_auth)):
     q = {}
-    if status in ('active', 'dispatched'):
+    if status in ('inactive', 'active', 'dispatched'):
         q['status'] = status
     rows = await db.jobs.find(q, {'_id': 0}).sort('createdAt', -1).to_list(5000)
     return rows
@@ -253,7 +253,7 @@ async def create_job(body: JobIn, _: str = Depends(require_auth)):
         'id': str(uuid.uuid4()),
         'partyName': body.partyName.strip(),
         'partyId': body.partyId,
-        'status': 'active',
+        'status': 'inactive',
         'createdAt': now_iso(),
         'dispatchedAt': None,
         'deliveryCharge': float(body.deliveryCharge or 0),
@@ -278,8 +278,8 @@ async def update_job(job_id: str, body: JobIn, _: str = Depends(require_auth)):
     job = await db.jobs.find_one({'id': job_id}, {'_id': 0})
     if not job:
         raise HTTPException(status_code=404, detail='Job not found')
-    if job.get('status') != 'active':
-        raise HTTPException(status_code=400, detail='Only active jobs can be edited')
+    if job.get('status') not in ('active', 'inactive'):
+        raise HTTPException(status_code=400, detail='Only active or inactive jobs can be edited')
     if not body.extinguishers:
         raise HTTPException(status_code=400, detail='At least one extinguisher row required')
     update = {
@@ -295,13 +295,26 @@ async def update_job(job_id: str, body: JobIn, _: str = Depends(require_auth)):
     return res
 
 
+@api_router.post('/jobs/{job_id}/activate', response_model=Job)
+async def activate_job(job_id: str, _: str = Depends(require_auth)):
+    job = await db.jobs.find_one({'id': job_id}, {'_id': 0})
+    if not job:
+        raise HTTPException(status_code=404, detail='Job not found')
+    if job.get('status') != 'inactive':
+        raise HTTPException(status_code=400, detail='Only inactive jobs can be activated')
+    res = await db.jobs.find_one_and_update(
+        {'id': job_id}, {'$set': {'status': 'active'}}, return_document=True, projection={'_id': 0}
+    )
+    return res
+
+
 @api_router.post('/jobs/{job_id}/dispatch', response_model=Job)
 async def dispatch_job(job_id: str, _: str = Depends(require_auth)):
     job = await db.jobs.find_one({'id': job_id}, {'_id': 0})
     if not job:
         raise HTTPException(status_code=404, detail='Job not found')
-    if job.get('status') == 'dispatched':
-        raise HTTPException(status_code=400, detail='Already dispatched')
+    if job.get('status') != 'active':
+        raise HTTPException(status_code=400, detail='Only active jobs can be dispatched')
 
     dispatched_at = now_iso()
 
