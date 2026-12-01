@@ -1,9 +1,29 @@
 {
-    "installCommand": "npm install --prefix frontend --legacy-peer-deps",
-    "buildCommand": "npm run build --prefix frontend",
-    "outputDirectory": "frontend/build",
-    "rewrites": [
-        { "source": "/api/(.*)", "destination": "/api/index" },
-        { "source": "/(.*)", "destination": "/index.html" }
-    ]
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "backend": {
+      "root": "backend",
+      "framework": "fastapi",
+      "entrypoint": "server:app"
+    },
+    "frontend": {
+      "root": "frontend",
+      "framework": "create-react-app",
+      "installCommand": "npm install --legacy-peer-deps"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "frontend"
+      }
+    }
+  ]
 }
