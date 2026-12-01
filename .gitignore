@@ -83,3 +83,5 @@ memory/test_credentials.md
 # Mobile development
 android-sdk/frontend/node_modules/.cache/default-development/0.pack
 refillops.zip
+
+.vercel
