@@ -29,7 +29,13 @@ export default function Login() {
       toast.success('Signed in');
       navigate('/', { replace: true });
     } catch (err) {
-      toast.error(err?.response?.data?.detail || 'Invalid credentials');
+      const status = err?.response?.status;
+      const detail = err?.response?.data?.detail;
+      if (status === 401) {
+        toast.error(detail || 'Invalid credentials');
+      } else {
+        toast.error(detail || (status ? `Server error (${status})` : 'Cannot reach server'));
+      }
     } finally {
       setLoading(false);
     }

@@ -18,11 +18,14 @@ load_dotenv(ROOT_DIR / '.env')
 
 # MongoDB connection
 mongo_url = os.environ.get('MONGO_URL')
-if not mongo_url:
-    raise RuntimeError("MONGO_URL environment variable is not set. Please configure it in Vercel.")
+client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=5000, connectTimeoutMS=5000) if mongo_url else None
+db = client[os.environ.get('DB_NAME', 'refillops')] if client is not None else None
 
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ.get('DB_NAME', 'refillops')]
+
+def get_db():
+    if db is None:
+        raise HTTPException(status_code=503, detail='MONGO_URL environment variable is not configured')
+    return db
 
 # Auth config
 LOGIN_USER = os.environ.get('LOGIN_USER', 'suresafe')
@@ -77,6 +80,22 @@ async def login(body: LoginRequest):
 @api_router.get('/auth/me')
 async def me(user: str = Depends(require_auth)):
     return {'username': user}
+
+
+@api_router.get('/health')
+async def health():
+    if db is None:
+        return {'ok': False, 'mongoConfigured': False, 'errorType': 'ConfigurationError', 'detail': 'MONGO_URL is not set'}
+    try:
+        await db.command('ping')
+        return {'ok': True, 'mongoConfigured': True, 'db': os.environ.get('DB_NAME', 'refillops')}
+    except Exception as exc:
+        return {
+            'ok': False,
+            'mongoConfigured': True,
+            'errorType': type(exc).__name__,
+            'detail': str(exc).split('@')[-1] if '@' in str(exc) else str(exc),
+        }
 
 
 # ---------- Models ----------
@@ -195,6 +214,7 @@ async def delete_party(party_id: str, _: str = Depends(require_auth)):
 # ---------- Spare Parts ----------
 @api_router.get('/spareparts', response_model=List[SparePart])
 async def list_spareparts(_: str = Depends(require_auth)):
+    await ensure_seeded()
     rows = await db.spareparts.find({}, {'_id': 0}).sort('name', 1).to_list(2000)
     return rows
 
@@ -394,8 +414,13 @@ SEED_PARTS = [
 ]
 
 
-@app.on_event('startup')
-async def seed_db():
+_seeded = False
+
+
+async def ensure_seeded():
+    global _seeded
+    if _seeded or db is None:
+        return
     count = await db.spareparts.count_documents({})
     if count == 0:
         docs = [
@@ -404,6 +429,15 @@ async def seed_db():
         ]
         await db.spareparts.insert_many(docs)
         logging.info(f'Seeded {len(docs)} spare parts')
+    _seeded = True
+
+
+@app.on_event('startup')
+async def seed_db():
+    try:
+        await ensure_seeded()
+    except Exception as exc:
+        logging.warning(f'Startup DB seed skipped ({type(exc).__name__}): {exc}')
 
 
 # ---------- Mount ----------
@@ -426,4 +460,5 @@ logger = logging.getLogger(__name__)
 
 @app.on_event('shutdown')
 async def shutdown_db_client():
-    client.close()
+    if client is not None:
+        client.close()
