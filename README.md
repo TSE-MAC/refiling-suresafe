@@ -38,6 +38,4 @@ yarn dev
 ```
 Access the application at `http://localhost:3000`.
 
-### 4. Credentials
-- **Username:** `suresafe`
-- **Password:** `suresafe123`
+
