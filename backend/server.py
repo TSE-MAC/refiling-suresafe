@@ -16,16 +16,21 @@ import jwt
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
-mongo_url = os.environ.get('MONGO_URL')
-client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=5000, connectTimeoutMS=5000) if mongo_url else None
-db = client[os.environ.get('DB_NAME', 'refillops')] if client is not None else None
+# MongoDB connection (lazy initialization so module import never blocks or crashes)
+_client = None
+_db = None
 
 
 def get_db():
-    if db is None:
+    global _client, _db
+    if _db is not None:
+        return _db
+    mongo_url = os.environ.get('MONGO_URL')
+    if not mongo_url:
         raise HTTPException(status_code=503, detail='MONGO_URL environment variable is not configured')
-    return db
+    _client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=5000, connectTimeoutMS=5000)
+    _db = _client[os.environ.get('DB_NAME', 'refillops')]
+    return _db
 
 # Auth config
 LOGIN_USER = os.environ.get('LOGIN_USER', 'suresafe')
@@ -84,10 +89,12 @@ async def me(user: str = Depends(require_auth)):
 
 @api_router.get('/health')
 async def health():
-    if db is None:
+    mongo_url = os.environ.get('MONGO_URL')
+    if not mongo_url:
         return {'ok': False, 'mongoConfigured': False, 'errorType': 'ConfigurationError', 'detail': 'MONGO_URL is not set'}
     try:
-        await db.command('ping')
+        database = get_db()
+        await database.command('ping')
         return {'ok': True, 'mongoConfigured': True, 'db': os.environ.get('DB_NAME', 'refillops')}
     except Exception as exc:
         return {
@@ -173,12 +180,14 @@ class Job(BaseModel):
 # ---------- Parties ----------
 @api_router.get('/parties', response_model=List[Party])
 async def list_parties(_: str = Depends(require_auth)):
+    db = get_db()
     rows = await db.parties.find({}, {'_id': 0}).sort('name', 1).to_list(2000)
     return rows
 
 
 @api_router.post('/parties', response_model=Party)
 async def create_party(body: PartyIn, _: str = Depends(require_auth)):
+    db = get_db()
     doc = {
         'id': str(uuid.uuid4()),
         'name': body.name.strip(),
@@ -194,6 +203,7 @@ async def create_party(body: PartyIn, _: str = Depends(require_auth)):
 
 @api_router.put('/parties/{party_id}', response_model=Party)
 async def update_party(party_id: str, body: PartyIn, _: str = Depends(require_auth)):
+    db = get_db()
     update = {'name': body.name.strip(), 'phone': (body.phone or '').strip() or None}
     res = await db.parties.find_one_and_update(
         {'id': party_id}, {'$set': update}, return_document=True, projection={'_id': 0}
@@ -205,6 +215,7 @@ async def update_party(party_id: str, body: PartyIn, _: str = Depends(require_au
 
 @api_router.delete('/parties/{party_id}')
 async def delete_party(party_id: str, _: str = Depends(require_auth)):
+    db = get_db()
     res = await db.parties.delete_one({'id': party_id})
     if res.deleted_count == 0:
         raise HTTPException(status_code=404, detail='Party not found')
@@ -214,19 +225,22 @@ async def delete_party(party_id: str, _: str = Depends(require_auth)):
 # ---------- Spare Parts ----------
 @api_router.get('/spareparts', response_model=List[SparePart])
 async def list_spareparts(_: str = Depends(require_auth)):
-    await ensure_seeded()
+    db = get_db()
+    await ensure_seeded(db)
     rows = await db.spareparts.find({}, {'_id': 0}).sort('name', 1).to_list(2000)
     return rows
 
 
 @api_router.get('/spareparts/stocklog', response_model=List[StockLogEntry])
 async def stocklog(_: str = Depends(require_auth)):
+    db = get_db()
     rows = await db.stocklogs.find({}, {'_id': 0}).sort('date', -1).to_list(5000)
     return rows
 
 
 @api_router.post('/spareparts/{part_id}/addstock', response_model=SparePart)
 async def add_stock(part_id: str, body: AddStockIn, _: str = Depends(require_auth)):
+    db = get_db()
     if body.quantity <= 0:
         raise HTTPException(status_code=400, detail='Quantity must be positive')
     part = await db.spareparts.find_one({'id': part_id}, {'_id': 0})
@@ -256,6 +270,7 @@ def total_extinguishers(j: dict) -> int:
 
 @api_router.get('/jobs', response_model=List[Job])
 async def list_jobs(status: Optional[str] = Query(None), _: str = Depends(require_auth)):
+    db = get_db()
     q = {}
     if status in ('inactive', 'active', 'dispatched'):
         q['status'] = status
@@ -265,6 +280,7 @@ async def list_jobs(status: Optional[str] = Query(None), _: str = Depends(requir
 
 @api_router.post('/jobs', response_model=Job)
 async def create_job(body: JobIn, _: str = Depends(require_auth)):
+    db = get_db()
     if not body.partyName.strip():
         raise HTTPException(status_code=400, detail='Company name required')
     if not body.extinguishers:
@@ -287,6 +303,7 @@ async def create_job(body: JobIn, _: str = Depends(require_auth)):
 
 @api_router.get('/jobs/{job_id}', response_model=Job)
 async def get_job(job_id: str, _: str = Depends(require_auth)):
+    db = get_db()
     job = await db.jobs.find_one({'id': job_id}, {'_id': 0})
     if not job:
         raise HTTPException(status_code=404, detail='Job not found')
@@ -295,6 +312,7 @@ async def get_job(job_id: str, _: str = Depends(require_auth)):
 
 @api_router.put('/jobs/{job_id}', response_model=Job)
 async def update_job(job_id: str, body: JobIn, _: str = Depends(require_auth)):
+    db = get_db()
     job = await db.jobs.find_one({'id': job_id}, {'_id': 0})
     if not job:
         raise HTTPException(status_code=404, detail='Job not found')
@@ -317,6 +335,7 @@ async def update_job(job_id: str, body: JobIn, _: str = Depends(require_auth)):
 
 @api_router.post('/jobs/{job_id}/activate', response_model=Job)
 async def activate_job(job_id: str, _: str = Depends(require_auth)):
+    db = get_db()
     job = await db.jobs.find_one({'id': job_id}, {'_id': 0})
     if not job:
         raise HTTPException(status_code=404, detail='Job not found')
@@ -330,6 +349,7 @@ async def activate_job(job_id: str, _: str = Depends(require_auth)):
 
 @api_router.post('/jobs/{job_id}/dispatch', response_model=Job)
 async def dispatch_job(job_id: str, _: str = Depends(require_auth)):
+    db = get_db()
     job = await db.jobs.find_one({'id': job_id}, {'_id': 0})
     if not job:
         raise HTTPException(status_code=404, detail='Job not found')
@@ -370,6 +390,8 @@ async def dispatch_job(job_id: str, _: str = Depends(require_auth)):
 # ---------- Dashboard ----------
 @api_router.get('/dashboard/stats')
 async def dashboard_stats(_: str = Depends(require_auth)):
+    db = get_db()
+    await ensure_seeded(db)
     active_jobs = await db.jobs.find({'status': 'active'}, {'_id': 0}).to_list(5000)
     total_active = len(active_jobs)
     total_ext_in_shop = sum(total_extinguishers(j) for j in active_jobs)
@@ -417,27 +439,20 @@ SEED_PARTS = [
 _seeded = False
 
 
-async def ensure_seeded():
+async def ensure_seeded(database=None):
     global _seeded
-    if _seeded or db is None:
+    if _seeded:
         return
-    count = await db.spareparts.count_documents({})
+    database = database or get_db()
+    count = await database.spareparts.count_documents({})
     if count == 0:
         docs = [
             {'id': str(uuid.uuid4()), 'name': name, 'currentStock': 0}
             for name in SEED_PARTS
         ]
-        await db.spareparts.insert_many(docs)
+        await database.spareparts.insert_many(docs)
         logging.info(f'Seeded {len(docs)} spare parts')
     _seeded = True
-
-
-@app.on_event('startup')
-async def seed_db():
-    try:
-        await ensure_seeded()
-    except Exception as exc:
-        logging.warning(f'Startup DB seed skipped ({type(exc).__name__}): {exc}')
 
 
 # ---------- Mount ----------
@@ -460,5 +475,5 @@ logger = logging.getLogger(__name__)
 
 @app.on_event('shutdown')
 async def shutdown_db_client():
-    if client is not None:
-        client.close()
+    if _client is not None:
+        _client.close()
